@@ -1,69 +1,94 @@
 
-# Writing JUnit tests
+# Reviewing JUnit tests
 
-Write tests as durable examples of what the application promises. A useful test catches meaningful regressions, stays green through behavior-preserving refactors, runs quickly, and is easy to understand and maintain.
+Assess whether tests protect meaningful behavior while remaining trustworthy, quick, and maintainable. The review is read-only: report problems and their evidence without changing production or test code.
 
-## Workflow
+## Review workflow
 
-1. Inspect the production code, existing tests, and build configuration. Follow the repository's JUnit version, assertion library, naming style, and test layout. Use JUnit Jupiter examples below only when they fit the project.
-2. Identify the behavior or requirement the test should protect. Prefer domain behavior that a user or business stakeholder would recognize; do not create a test solely to exercise a class or line.
-3. Choose the smallest test boundary that expresses that behavior. A unit is a behavior, which may involve multiple collaborating classes. Keep tests isolated from each other; replace shared, mutable resources that could make one test affect another.
-4. Arrange the relevant inputs and state, perform one action, then assert the observable outcome. Keep each test focused on one behavior.
-5. Prefer the simplest assertion style that fully describes the outcome. Use parameterized tests when several input cases describe the same behavior.
-6. Review the test for coupling to implementation details, unnecessary doubles, branching, excessive setup, and external dependencies. Add or change only tests that serve the requested behavior.
+1. Establish the requested scope. If the user names files, directories, or a change range, review those. Otherwise locate the project's Java test sources and review the existing JUnit tests in scope.
+2. Read the build configuration, repository guidance, relevant production code, existing tests, and available requirements or domain documentation. Follow the project's JUnit version and conventions. Use production code to understand test behavior, not to excuse tests that assert internal implementation details.
+3. Review each test method (including each parameterized test as one test with its input cases). For each, determine the behavior it claims to protect, what outcome it observes, and how its setup and dependencies affect reliability and cost.
+4. Record a finding only when the code provides concrete evidence of a meaningful weakness. Cite the test file and the narrowest useful line or range, explain the risk, and suggest a focused correction.
+5. Summarize the overall suite, including strengths and areas not covered by the requested scope. Do not infer that a behavior is untested from one file if other relevant tests may cover it; search the suite before making that claim.
+6. Return the report in the response. Write a report file only when the user asks for one or specifies a destination.
 
-## Test design
+## Review dimensions
 
-- Structure each test as **Arrange–Act–Assert** (Given–When–Then is also suitable). Separate the sections with blank lines or short comments when that improves readability.
-- Keep one Act: one call that exercises the behavior. If a test performs several unrelated actions and checks, split it into focused tests.
-- Keep tests linear. Represent alternatives as separate cases or a parameterized test instead of putting `if`/`switch` logic in the test.
-- Keep setup proportional to the behavior. Extract repeated, meaningful setup into a small fixture or factory; avoid hiding the scenario behind a large generic test framework.
-- Use descriptive names that communicate scenario and expected behavior, for example `rejectsOrderWhenInventoryIsInsufficient`. Match the repository's naming convention when it differs.
-- A test may make several assertions when they jointly describe one behavior. If many assertions inspect fields of a returned value, consider asserting value equality or improving that value's equality semantics.
-- Test public, observable behavior by default. Avoid asserting private state, call order, exact internal helper calls, or implementation structure.
-- Prefer black-box tests derived from requirements. White-box tests are appropriate for utility code with substantial algorithmic complexity when the cases cannot be derived adequately from the public contract.
+Evaluate every test against these dimensions. A test can have strengths and weaknesses at the same time.
 
-## Test doubles and boundaries
+### Behavior and regression protection
 
-- Prefer real in-memory collaborators when they are cheap, deterministic, and do not couple tests to shared state. Isolate tests from each other, not every production class from every other class.
-- Use a **stub** to provide indirect input to the system under test. Assert the resulting behavior; do not verify that the stub was queried.
-- Use a **mock** only when verifying a command whose side effect crosses the application boundary and is externally observable, such as publishing a message or sending a notification. Verify the meaningful effect, not incidental call details.
-- Avoid mocking value objects, domain entities, or collaborators merely to make a unit test smaller. Excessive interaction assertions create false failures when implementation changes without changing behavior.
-- Keep unit tests in process and fast. Cover database and other managed dependencies with integration tests using real instances where practical. Replace unmanaged external systems with mocks at the boundary. Use integration tests for a happy path and edge cases that cannot be covered at unit level.
+- The scenario maps to a meaningful requirement or domain behavior, rather than merely executing a class, method, line, or branch.
+- Assertions distinguish the expected outcome from relevant incorrect outcomes. Execution or coverage alone is not evidence that outcomes were verified.
+- Important normal, boundary, and failure cases are represented where the behavior contract calls for them. Confirm suite-wide gaps before reporting missing coverage.
+- Give greater attention to complex, domain-significant logic than to trivial plumbing or framework-generated behavior.
 
-## Outcomes and quality
+### Resistance to refactoring
 
-- For pure calculations, use output-based tests: given inputs, assert the returned value.
-- When behavior changes state, assert the meaningful resulting state rather than the sequence of internal mutations.
-- For externally visible commands, assert the boundary effect with a mock or fake.
-- Test normal cases, important edge cases, and failure outcomes from the behavior contract. Do not equate executing a line or branch with verifying its possible outcomes.
-- Treat coverage as a diagnostic signal for untested code, not as a score of test quality or a completion target. Prioritize complex, domain-significant logic.
-- Keep tests deterministic: control time, randomness, and other hidden inputs through explicit inputs or injectable dependencies where appropriate.
-- Keep the feedback loop short. Avoid network, filesystem, database, or service setup in unit tests; place such checks in integration tests.
+- The test observes the public result, meaningful state change, or externally visible side effect.
+- Flag tests coupled to private members, exact call sequences, internal helper calls, or incidental implementation structure when a behavior-preserving refactor could break them.
+- Interaction verification is appropriate for commands crossing an application boundary with externally visible effects. Stub interactions, call counts, and ordering are not behavior assertions by themselves.
+- White-box testing can be justified for utility code with substantial algorithmic complexity. Judge it against that exception before raising a finding.
 
-## JUnit Jupiter examples
+### Isolation and test doubles
 
-Use the project's assertion library and conventions if they differ.
+- Tests do not depend on execution order, shared mutable state, or another test's setup.
+- Replacing every collaborator with a mock is not a quality goal. Prefer cheap deterministic in-memory collaborators when they make behavior clearer.
+- A stub supplies input; the test should verify the resulting outcome rather than that the stub was called.
+- Mocks are useful for externally visible command effects. Mocking entities, value objects, or implementation-only collaborators is a likely source of brittle tests.
+- Distinguish unit tests from integration tests. Real managed dependencies (such as a database) belong in integration coverage where practical; unmanaged external systems can be replaced at the boundary. Do not mark an integration test as a bad unit test simply because it is not isolated from a database.
 
-```java
-@Test
-void rejectsOrderWhenInventoryIsInsufficient() {
-    // Arrange
-    Order order = orderWithQuantity(3);
-    Inventory inventory = inventoryWithQuantity(2);
+### Speed, determinism, and maintainability
 
-    // Act
-    Result result = orderService.place(order, inventory);
+- Unit tests should run in process with no network or other out-of-process dependency. Such setup belongs in integration tests.
+- Flag uncontrolled time, randomness, environment, filesystem, or global mutable state when it can make results nondeterministic or slow. Consider whether the test is explicitly an integration test before raising this finding.
+- Tests should be straightforward to read as Arrange–Act–Assert or Given–When–Then, with one clear action and no branching logic.
+- Several assertions are acceptable when they jointly specify one behavior. Large setup or assertion sections are findings only when they obscure the behavior, duplicate substantial setup, or indicate a missing useful abstraction.
+- Similar cases may use parameterized tests when that improves clarity. Do not require parameterization as a style rule.
 
-    // Assert
-    assertEquals(Result.rejected("insufficient inventory"), result);
-}
+## Finding threshold and severity
+
+Report actionable issues, not preferences. For each finding, identify the likely consequence: missed regression, false positive after refactoring, flaky or order-dependent result, slow feedback, or high maintenance cost. If the evidence is ambiguous, describe the uncertainty and lower the severity or omit the finding.
+
+Use these levels:
+
+- **High** — a test can pass despite a significant behavior failure, or is likely to fail nondeterministically or because of ordinary behavior-preserving refactors in a critical area.
+- **Medium** — a concrete, material weakness reduces regression protection, isolation, speed, or maintainability, but does not invalidate the test suite broadly.
+- **Low** — a localized improvement with limited impact. Include only when the correction is clear and worthwhile.
+
+Do not treat coverage percentage, test count, naming style, assertion-library choice, or the absence of one prescribed pattern as standalone defects. Do not invent a numeric quality score; the four quality attributes are trade-offs and cannot be measured precisely from source alone.
+
+## Report format
+
+Use this structure, omitting empty sections:
+
+```markdown
+# JUnit test review
+
+## Scope
+- Directories/files or change range reviewed
+- Any important review limitation
+
+## Summary
+One short paragraph describing suite strengths and the main risks.
+
+## Findings
+### [Severity] Short issue title
+- **Test:** `path/to/TestClass.java:line` (method `testName`)
+- **Principle:** regression protection / refactoring resistance / isolation / speed / maintainability
+- **Evidence:** specific assertion, setup, interaction, or dependency that causes the concern
+- **Risk:** likely failure mode or behavior left unverified
+- **Improvement:** focused change that would address it
+
+## Coverage observations
+- Important behavior areas reviewed and any suite-wide gaps confirmed
+
+## Checks
+- Read-only source review; tests were not run (or list commands and results if test execution was requested and performed)
 ```
 
-For equivalent input/output cases, use `@ParameterizedTest` and a source supported by the project, such as `@CsvSource` or `@MethodSource`. Keep each row understandable and give the test a name that includes the relevant input when the framework supports it.
-
-For exception behavior, assert the documented exception and, when meaningful, its contract (such as a stable message or error code). Avoid asserting stack traces or incidental exception internals.
+Order findings by severity, then by source location. Group repeated instances only when the cause and remedy are the same; still list every affected test location. Use repository-relative paths and line numbers so the developer can navigate directly. Keep each finding self-contained and actionable.
 
 ## Completion check
 
-Before finishing, confirm that each added test maps to an intended behavior, has one clear action, asserts an observable outcome, is independent and deterministic, and follows the repository's existing test conventions. Report any relevant verification performed and whether it passed.
+The review is complete when every in-scope test has been assessed, every reported issue has code evidence and a reasoned impact, suite-wide gap claims have been checked across the available tests, and the report clearly states its scope and limitations.
